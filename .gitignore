@@ -1,0 +1,7 @@
+# Local secrets and environment files
+.env
+
+# Python virtual environment and bytecode caches
+venv/
+__pycache__/
+*.pyc
