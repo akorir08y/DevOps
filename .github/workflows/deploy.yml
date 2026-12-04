@@ -32,7 +32,20 @@ jobs:
         run: pytest -v
 
       - name: Scan repository for secrets
-        uses: gitleaks/gitleaks-action@v2
+        run: |
+          set -euo pipefail
+          GITLEAKS_VERSION="8.21.2"
+          ARCHIVE="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          CHECKSUMS="gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          BASE_URL="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+
+          curl -sSfL "${BASE_URL}/${ARCHIVE}" -o "/tmp/${ARCHIVE}"
+          curl -sSfL "${BASE_URL}/${CHECKSUMS}" -o "/tmp/${CHECKSUMS}"
+
+          grep " ${ARCHIVE}$" "/tmp/${CHECKSUMS}" | (cd /tmp && sha256sum -c -)
+          tar -xzf "/tmp/${ARCHIVE}" -C /tmp gitleaks
+          /tmp/gitleaks detect --source . -v
+          rm -f "/tmp/${ARCHIVE}" "/tmp/${CHECKSUMS}" /tmp/gitleaks
 
       - name: Package release archive
         run: |
