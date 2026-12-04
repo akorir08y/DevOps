@@ -1,0 +1,7 @@
+location             = "southafricanorth"
+prefix               = "savannah-tf"
+vm_size              = "Standard_B1s"
+admin_username       = "azureuser"
+ssh_public_key_path  = "~/.ssh/id_rsa.pub"
+ssh_port             = 2222
+allowed_ssh_cidr     = "0.0.0.0/0"
