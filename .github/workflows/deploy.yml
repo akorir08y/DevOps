@@ -47,9 +47,10 @@ jobs:
         uses: azure/cli@v2
         with:
           inlineScript: |
+            set -euo pipefail
             az storage blob upload \
-              --account-name "${{ secrets.AZURE_STORAGE_ACCOUNT }}" \
-              --container-name "${{ secrets.AZURE_STORAGE_CONTAINER }}" \
+              --account-name "${{ vars.AZURE_STORAGE_ACCOUNT }}" \
+              --container-name "${{ vars.AZURE_STORAGE_CONTAINER }}" \
               --name "release-${{ github.sha }}.tar.gz" \
               --file "release-${{ github.sha }}.tar.gz" \
               --auth-mode login \
@@ -64,21 +65,23 @@ jobs:
 
       - name: Configure SSH key for port 2222
         run: |
+          set -euo pipefail
           mkdir -p ~/.ssh
           echo "${{ secrets.VM_SSH_PRIVATE_KEY }}" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
-          ssh-keyscan -p "${{ secrets.VM_SSH_PORT }}" "${{ secrets.VM_HOST }}" >> ~/.ssh/known_hosts
+          ssh-keyscan -p "${{ vars.VM_SSH_PORT }}" "${{ vars.VM_HOST }}" >> ~/.ssh/known_hosts
 
       - name: Deploy release archive over SSH port 2222
         run: |
-          scp -P "${{ secrets.VM_SSH_PORT }}" -i ~/.ssh/id_deploy \
+          set -euo pipefail
+          scp -P "${{ vars.VM_SSH_PORT }}" -i ~/.ssh/id_deploy \
             "release-${{ github.sha }}.tar.gz" \
-            "${{ secrets.VM_USER }}@${{ secrets.VM_HOST }}:/tmp/release.tar.gz"
+            "${{ vars.VM_USER }}@${{ vars.VM_HOST }}:/tmp/release.tar.gz"
 
-          ssh -p "${{ secrets.VM_SSH_PORT }}" -i ~/.ssh/id_deploy \
-            "${{ secrets.VM_USER }}@${{ secrets.VM_HOST }}" \
+          ssh -p "${{ vars.VM_SSH_PORT }}" -i ~/.ssh/id_deploy \
+            "${{ vars.VM_USER }}@${{ vars.VM_HOST }}" \
             "mkdir -p /opt/savannah-app && tar -xzf /tmp/release.tar.gz -C /opt/savannah-app"
 
       - name: Run post-deploy smoke test
         run: |
-          curl --fail --silent --show-error -I "http://${{ secrets.VM_HOST }}/"
+          curl --fail --silent --show-error -I "http://${{ vars.VM_HOST }}/"
