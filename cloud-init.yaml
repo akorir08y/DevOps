@@ -1,0 +1,24 @@
+#cloud-config
+package_update: true
+packages:
+  - nginx
+
+write_files:
+  - path: /var/www/html/index.html
+    permissions: "0644"
+    content: |
+      <!DOCTYPE html>
+      <html lang="en">
+      <head>
+        <meta charset="UTF-8" />
+        <title>Savannah Informatics - Task 3</title>
+      </head>
+      <body>
+        <h1>Savannah Informatics DevOps Assessment - Task 3</h1>
+        <p>Ubuntu Linux VM on Azure with a Static Public IP and Nginx.</p>
+      </body>
+      </html>
+
+runcmd:
+  - systemctl enable nginx
+  - systemctl restart nginx
