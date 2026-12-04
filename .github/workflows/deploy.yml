@@ -76,6 +76,23 @@ jobs:
       - name: Install SSH client and curl
         run: sudo apt-get update && sudo apt-get install -y openssh-client curl
 
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Download release archive from Azure Blob Storage
+        uses: azure/cli@v2
+        with:
+          inlineScript: |
+            set -euo pipefail
+            az storage blob download \
+              --account-name "${{ vars.AZURE_STORAGE_ACCOUNT }}" \
+              --container-name "${{ vars.AZURE_STORAGE_CONTAINER }}" \
+              --name "release-${{ github.sha }}.tar.gz" \
+              --file "release-${{ github.sha }}.tar.gz" \
+              --auth-mode login
+
       - name: Configure SSH key for port 2222
         run: |
           set -euo pipefail
