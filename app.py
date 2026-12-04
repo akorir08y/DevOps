@@ -118,6 +118,7 @@ def health():
 
 
 if __name__ == "__main__":
-    # Bind to 0.0.0.0 so the app can be reached from Docker port mappings and cloud VMs.
+    host = os.getenv("HOST", "127.0.0.1")
     port = int(os.getenv("PORT", "8000"))
-    app.run(host="0.0.0.0", port=port)
+    debug = os.getenv("FLASK_DEBUG", "false").lower() == "true"
+    app.run(host=host, port=port, debug=debug)
