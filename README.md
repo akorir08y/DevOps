@@ -54,7 +54,7 @@ Configure the following secrets and variables in GitHub Actions (and `.env` loca
 ### Task 4 & 5: Cloud Storage & Infrastructure as Code (`Terraform`)
 1. Provisioned the cloud VM (`<VM_NAME>`), firewall rules (`<SSH_PORT>`, `80`), and blob storage (`<STORAGE_ACCOUNT>/<STORAGE_CONTAINER>`) using Terraform:
 
-   ```bash
+```bash
    terraform init
    terraform plan -out=tfplan
    terraform apply tfplan
@@ -62,28 +62,28 @@ Configure the following secrets and variables in GitHub Actions (and `.env` loca
 
 ### Task 6: Security Gates & CI/CD (GitHub Actions)
 
-    Configured automated security and test checks on every push:
+1. Configured automated security and test checks on every push:
 
-    ```bash
+```bash
     pytest -v
     bandit -r app.py -ll
     pip-audit -r requirements.txt
     gitleaks detect --source . -v
     ```
 
-    Packaged release-<COMMIT_SHA>.tar.gz, uploaded it to <STORAGE_CONTAINER>, deployed to /opt/<APP_NAME> via SSH (<SSH_PORT>), restarted <APP_SERVICE> and nginx, and executed a post-deploy HTTP smoke test.
+Packaged release-<COMMIT_SHA>.tar.gz, uploaded it to <STORAGE_CONTAINER>, deployed to /opt/<APP_NAME> via SSH (<SSH_PORT>), restarted <APP_SERVICE> and nginx, and executed a post-deploy HTTP smoke test.
 
 ### Task 7: Monitoring, Alerting, Log Rotation & Runbook
 
-    VM Resource Stability: Enabled a 1G swapfile (/swapfile) and disabled background Grafana plugin update checks (check_for_updates = false) to prevent OOM stalls and SQLITE_BUSY locks on low-memory VMs.
+VM Resource Stability: Enabled a 1G swapfile (/swapfile) and disabled background Grafana plugin update checks (check_for_updates = false) to prevent OOM stalls and SQLITE_BUSY locks on low-memory VMs.
 
-    Prometheus & Alert Rules: Configured node_exporter and prometheus with alert rules (PrometheusTargetDown, HighCpuUsage, HighRootDiskUsage).
+Prometheus & Alert Rules: Configured node_exporter and prometheus with alert rules (PrometheusTargetDown, HighCpuUsage, HighRootDiskUsage).
 
-    Grafana Dashboard (1860): Connected Prometheus (http://127.0.0.1:9090) and imported Node Exporter Full (1860) with 1m auto-refresh.
+Grafana Dashboard (1860): Connected Prometheus (http://127.0.0.1:9090) and imported Node Exporter Full (1860) with 1m auto-refresh.
 
-    Alertmanager: Configured /etc/alertmanager/alertmanager.yml with webhook_configs (<WEBHOOK_URL>, send_resolved: true) and verified end-to-end alert dispatch.
+Alertmanager: Configured /etc/alertmanager/alertmanager.yml with webhook_configs (<WEBHOOK_URL>, send_resolved: true) and verified end-to-end alert dispatch.
 
-    Log Rotation: Configured /etc/logrotate.d/<APP_NAME> with daily, rotate 7, compress, and copytruncate for application, Gunicorn, and healthcheck logs.
+Log Rotation: Configured /etc/logrotate.d/<APP_NAME> with daily, rotate 7, compress, and copytruncate for application, Gunicorn, and healthcheck logs.
 
 #### Verification & Operations
 Open Local SSH Tunnel for Grafana & Prometheus
