@@ -19,6 +19,7 @@ jobs:
 
       - name: Install dependencies and security tools
         run: |
+          set -euo pipefail
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
@@ -39,8 +40,8 @@ jobs:
           CHECKSUMS="gitleaks_${GITLEAKS_VERSION}_checksums.txt"
           BASE_URL="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
 
-          curl -sSfL "${BASE_URL}/${ARCHIVE}" -o "/tmp/${ARCHIVE}"
-          curl -sSfL "${BASE_URL}/${CHECKSUMS}" -o "/tmp/${CHECKSUMS}"
+          curl -sSfL --retry 3 --retry-delay 2 "${BASE_URL}/${ARCHIVE}" -o "/tmp/${ARCHIVE}"
+          curl -sSfL --retry 3 --retry-delay 2 "${BASE_URL}/${CHECKSUMS}" -o "/tmp/${CHECKSUMS}"
 
           grep " ${ARCHIVE}$" "/tmp/${CHECKSUMS}" | (cd /tmp && sha256sum -c -)
           tar -xzf "/tmp/${ARCHIVE}" -C /tmp gitleaks
@@ -49,7 +50,8 @@ jobs:
 
       - name: Package release archive
         run: |
-          tar -czf release-${{ github.sha }}.tar.gz app.py requirements.txt schema.sql Dockerfile tests
+          set -euo pipefail
+          tar -czf "release-${{ github.sha }}.tar.gz" app.py requirements.txt schema.sql Dockerfile tests
 
       - name: Azure login
         uses: azure/login@v2
@@ -61,6 +63,12 @@ jobs:
         with:
           inlineScript: |
             set -euo pipefail
+            az storage container create \
+              --account-name "${{ vars.AZURE_STORAGE_ACCOUNT }}" \
+              --name "${{ vars.AZURE_STORAGE_CONTAINER }}" \
+              --auth-mode login \
+              --only-show-errors
+
             az storage blob upload \
               --account-name "${{ vars.AZURE_STORAGE_ACCOUNT }}" \
               --container-name "${{ vars.AZURE_STORAGE_CONTAINER }}" \
@@ -99,7 +107,7 @@ jobs:
           mkdir -p ~/.ssh
           echo "${{ secrets.VM_SSH_PRIVATE_KEY }}" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
-          ssh-keyscan -p "${{ vars.VM_SSH_PORT }}" "${{ vars.VM_HOST }}" >> ~/.ssh/known_hosts
+          ssh-keyscan -T 15 -p "${{ vars.VM_SSH_PORT }}" "${{ vars.VM_HOST }}" >> ~/.ssh/known_hosts
 
       - name: Deploy release archive over SSH port 2222
         run: |
@@ -110,8 +118,32 @@ jobs:
 
           ssh -p "${{ vars.VM_SSH_PORT }}" -i ~/.ssh/id_deploy \
             "${{ vars.VM_USER }}@${{ vars.VM_HOST }}" \
-            "mkdir -p /opt/savannah-app && tar -xzf /tmp/release.tar.gz -C /opt/savannah-app"
+            'set -e
+            sudo mkdir -p /opt/savannah-app
+            sudo chown -R "$USER:$USER" /opt/savannah-app
+            tar -xzf /tmp/release.tar.gz -C /opt/savannah-app
+            cd /opt/savannah-app
+            if [ -f docker-compose.yml ] || [ -f compose.yml ]; then
+              docker compose up -d --build
+            elif [ -f Dockerfile ] && command -v docker >/dev/null 2>&1; then
+              docker build -t savannah-app .
+              docker rm -f savannah-app || true
+              docker run -d --restart unless-stopped --name savannah-app -p 80:5000 savannah-app
+            else
+              sudo systemctl restart savannah-app || true
+            fi'
 
       - name: Run post-deploy smoke test
         run: |
-          curl --fail --silent --show-error -I "http://${{ vars.VM_HOST }}/"
+          set -euo pipefail
+          for i in $(seq 1 12); do
+            STATUS=$(curl -s -o /dev/null -w "%{http_code}" "http://${{ vars.VM_HOST }}/" || true)
+            echo "Attempt $i: HTTP status $STATUS"
+            if [ "$STATUS" -ge 200 ] && [ "$STATUS" -lt 400 ]; then
+              curl --fail --silent --show-error -I "http://${{ vars.VM_HOST }}/"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Smoke test failed: service on port 80 did not return HTTP 2xx/3xx"
+          exit 1
