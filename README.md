@@ -64,7 +64,7 @@ Configure the following secrets and variables in GitHub Actions (and `.env` loca
 
 1. Configured automated security and test checks on every push:
 
-```bash
+    ```bash
     pytest -v
     bandit -r app.py -ll
     pip-audit -r requirements.txt
