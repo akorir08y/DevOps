@@ -20,8 +20,8 @@ jobs:
       - name: Install dependencies and security tools
         run: |
           set -euo pipefail
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          python -m pip install --upgrade pip --no-input
+          pip install --no-input -r requirements.txt
 
       - name: Scan dependencies for known vulnerabilities
         run: pip-audit -r requirements.txt
@@ -43,7 +43,7 @@ jobs:
           curl -sSfL --retry 3 --retry-delay 2 "${BASE_URL}/${ARCHIVE}" -o "/tmp/${ARCHIVE}"
           curl -sSfL --retry 3 --retry-delay 2 "${BASE_URL}/${CHECKSUMS}" -o "/tmp/${CHECKSUMS}"
 
-          grep " ${ARCHIVE}$" "/tmp/${CHECKSUMS}" | (cd /tmp && sha256sum -c -)
+          grep -E " ${ARCHIVE}$" "/tmp/${CHECKSUMS}" | (cd /tmp && sha256sum -c -)
           tar -xzf "/tmp/${ARCHIVE}" -C /tmp gitleaks
           /tmp/gitleaks detect --source . -v
           rm -f "/tmp/${ARCHIVE}" "/tmp/${CHECKSUMS}" /tmp/gitleaks
@@ -82,7 +82,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Install SSH client and curl
-        run: sudo apt-get update && sudo apt-get install -y openssh-client curl
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq openssh-client curl
 
       - name: Azure login
         uses: azure/login@v2
@@ -105,7 +108,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p ~/.ssh
-          echo "${{ secrets.VM_SSH_PRIVATE_KEY }}" > ~/.ssh/id_deploy
+          printf '%s\n' "${{ secrets.VM_SSH_PRIVATE_KEY }}" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
           ssh-keyscan -T 15 -p "${{ vars.VM_SSH_PORT }}" "${{ vars.VM_HOST }}" >> ~/.ssh/known_hosts
 
@@ -118,32 +121,54 @@ jobs:
 
           ssh -p "${{ vars.VM_SSH_PORT }}" -i ~/.ssh/id_deploy \
             "${{ vars.VM_USER }}@${{ vars.VM_HOST }}" \
-            'set -e
-            sudo mkdir -p /opt/savannah-app
+            'set -euo pipefail
+            sudo mkdir -p /opt/savannah-app /etc/savannah-app
             sudo chown -R "$USER:$USER" /opt/savannah-app
             tar -xzf /tmp/release.tar.gz -C /opt/savannah-app
             cd /opt/savannah-app
-            if [ -f docker-compose.yml ] || [ -f compose.yml ]; then
-              docker compose up -d --build
-            elif [ -f Dockerfile ] && command -v docker >/dev/null 2>&1; then
-              docker build -t savannah-app .
-              docker rm -f savannah-app || true
-              docker run -d --restart unless-stopped --name savannah-app -p 80:5000 savannah-app
-            else
-              sudo systemctl restart savannah-app || true
-            fi'
+            if [ ! -x venv/bin/python ]; then
+              python3 -m venv venv
+            fi
+            ./venv/bin/pip install --no-input --quiet -r requirements.txt
+            if ! ./venv/bin/gunicorn --version >/dev/null 2>&1; then
+              ./venv/bin/pip install --no-input --quiet gunicorn
+            fi
+
+            if [ -f /opt/savannah-app/.env ]; then
+              if [ ! -f /etc/savannah-app/.env ]; then
+                sudo mv /opt/savannah-app/.env /etc/savannah-app/.env
+              else
+                sudo rm -f /opt/savannah-app/.env
+              fi
+            fi
+
+            if [ -f /etc/savannah-app/.env ]; then
+              sudo chown root:azureuser /etc/savannah-app/.env
+              sudo chmod 640 /etc/savannah-app/.env
+            fi
+
+            if [ -f /etc/systemd/system/savannah-app.service ]; then
+              sudo sed -i "s|EnvironmentFile=/opt/savannah-app/.env|EnvironmentFile=/etc/savannah-app/.env|g" /etc/systemd/system/savannah-app.service
+              if ! grep -q "^EnvironmentFile=" /etc/systemd/system/savannah-app.service; then
+                sudo sed -i "/^\[Service\]/a EnvironmentFile=/etc/savannah-app/.env" /etc/systemd/system/savannah-app.service
+              fi
+            fi
+
+            sudo systemctl daemon-reload
+            sudo systemctl restart savannah-app
+            sudo systemctl is-active --quiet savannah-app
+            sudo systemctl is-active --quiet nginx'
 
       - name: Run post-deploy smoke test
         run: |
           set -euo pipefail
           for i in $(seq 1 12); do
-            STATUS=$(curl -s -o /dev/null -w "%{http_code}" "http://${{ vars.VM_HOST }}/" || true)
-            echo "Attempt $i: HTTP status $STATUS"
-            if [ "$STATUS" -ge 200 ] && [ "$STATUS" -lt 400 ]; then
-              curl --fail --silent --show-error -I "http://${{ vars.VM_HOST }}/"
+            BODY=$(curl -fsS --max-time 10 "http://${{ vars.VM_HOST }}/" || true)
+            echo "Attempt $i response: $BODY"
+            if echo "$BODY" | grep -qE '"status"[[:space:]]*:[[:space:]]*"ok"'; then
               exit 0
             fi
             sleep 3
           done
-          echo "Smoke test failed: service on port 80 did not return HTTP 2xx/3xx"
+          echo "Smoke test failed: expected healthy JSON response from http://${{ vars.VM_HOST }}/"
           exit 1
